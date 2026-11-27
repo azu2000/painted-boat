@@ -1915,142 +1915,20 @@
         scale: 0.64
       };
 
-      document.getElementById('sprites-modal').classList.add('hidden');
-      document.getElementById('palette-modal').classList.add('hidden');
-      document.getElementById('audio-modal').classList.add('hidden');
-      document.getElementById('warmup-modal').classList.add('hidden');
-      startRiverSimulation(snapshot);
-    }
-
-    document.getElementById('btn-mobile-qr').addEventListener('click', () => {
-      document.getElementById('btn-custom-sprites').click();
-    });
-
-    // ==========================================
-    // 8.6 手機掃碼端觸控組裝與一鍵下水投映大螢幕邏輯
-    // ==========================================
-    function getActiveMobileSvg() {
-      return document.getElementById('mobile-blueprint-svg');
-    }
-
-    function clientToMobileSvgCoords(clientX, clientY) {
-      const svg = getActiveMobileSvg();
-      if (!svg) return null;
-      const rect = svg.getBoundingClientRect();
-      if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) {
-        return null;
-      }
-      const scale = Math.min(rect.width / 800, rect.height / 420);
-      const renderedW = 800 * scale;
-      const renderedH = 420 * scale;
-      const offsetX = rect.left + (rect.width - renderedW) / 2;
-      const offsetY = rect.top + (rect.height - renderedH) / 2;
-      return {
-        x: (clientX - offsetX) / scale,
-        y: (clientY - offsetY) / scale,
-        scale
-      };
-    }
-
-    function startMobileDragPart(e, partId, fromCanvas, lanternIndex = -1) {
-      e.preventDefault();
-      sound.init();
-      gameState.draggingPartId = partId;
-      if (fromCanvas) {
-        if (partId === 'lantern' && lanternIndex >= 0) {
-          gameState.lanterns.splice(lanternIndex, 1);
-        } else {
-          delete gameState.placedItems[partId];
-        }
-        renderMobileBuildCanvas();
-      }
-      const theme = getCurrentTheme();
-      const vb = PART_BASE_VIEWBOX[partId];
-      const svg = getActiveMobileSvg();
-      const rect = svg.getBoundingClientRect();
-      const svgScale = Math.min(rect.width / 800, rect.height / 420) || 0.45;
-      const touchOffsetY = e.pointerType === 'touch' ? -24 : 0;
-
-      dragGhost.innerHTML = `
-        <svg width="${vb.w * svgScale}" height="${vb.h * svgScale}" viewBox="0 0 ${vb.w} ${vb.h}" class="overflow-visible">
-          ${getPartSVGInner(partId, theme)}
-        </svg>
-      `;
-      dragGhost.style.left = `${e.clientX}px`;
-      dragGhost.style.top = `${e.clientY + touchOffsetY}px`;
-      dragGhost.classList.remove('hidden');
-
-      const onMobMove = (ev) => {
-        dragGhost.style.left = `${ev.clientX}px`;
-        dragGhost.style.top = `${ev.clientY + touchOffsetY}px`;
-      };
-      const onMobUp = (ev) => {
-        window.removeEventListener('pointermove', onMobMove);
-        window.removeEventListener('pointerup', onMobUp);
-        dragGhost.classList.add('hidden');
-        const pid = gameState.draggingPartId;
-        gameState.draggingPartId = null;
-        if (!pid) return;
-        const pt = clientToMobileSvgCoords(ev.clientX, ev.clientY + touchOffsetY);
-        if (pt) {
-          const cx = Math.max(45, Math.min(755, pt.x));
-          const cy = Math.max(35, Math.min(365, pt.y));
-          if (pid === 'lantern') {
-            if (gameState.lanterns.length < MAX_LANTERNS) {
-              gameState.lanterns.push({ cx, cy });
-              sound.playWoodSnap();
-            }
-          } else {
-            gameState.placedItems[pid] = { cx, cy };
-            sound.playWoodSnap();
-          }
-        }
-        renderMobileBuildCanvas();
-        renderMobileBuildTray();
-      };
-      window.addEventListener('pointermove', onMobMove);
-      window.addEventListener('pointerup', onMobUp);
-    }
-
-    function renderMobileBuildCanvas() {
-      const layer = document.getElementById('mobile-free-placed-layer');
-      if (!layer) return;
-      const theme = getCurrentTheme();
-      layer.innerHTML = '';
-
-      const renderOrder = ['hull', 'bulkhead', 'rudder', 'cabin', 'roof', ...DECOY_PART_IDS];
-      renderOrder.forEach(partId => {
-        const pos = gameState.placedItems[partId];
-        if (!pos) return;
-        const vb = PART_BASE_VIEWBOX[partId];
-        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-        g.setAttribute('class', 'placed-item-group');
-        g.setAttribute('transform', `translate(${pos.cx - vb.w / 2}, ${pos.cy - vb.h / 2})`);
-        g.innerHTML = getPartSVGInner(partId, theme);
-        g.addEventListener('pointerdown', (e) => {
-          e.stopPropagation();
-          startMobileDragPart(e, partId, true, -1);
-        });
-        layer.appendChild(g);
-      });
-
-      const lanternVb = PART_BASE_VIEWBOX.lantern;
-      gameState.lanterns.forEach((pos, idx) => {
-        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-        g.setAttribute('class', 'placed-item-group');
-        g.setAttribute('transform', `translate(${pos.cx - lanternVb.w / 2}, ${pos.cy - lanternVb.h / 2})`);
-        g.innerHTML = getPartSVGInner('lantern', theme);
-        g.addEventListener('pointerdown', (e) => {
-          e.stopPropagation();
-          startMobileDragPart(e, 'lantern', true, idx);
-        });
-        layer.appendChild(g);
-      });
-
-      const countEl = document.getElementById('mobile-assembled-count');
-      if (countEl) {
-        const lanternSuffix = gameState.lanterns.length > 1 ? `(${gameState.lanterns.length}燈)` : '';
-        countEl.textContent = `已裝：${getAssembledPartsCount()} / 6${lanternSuffix}`;
+      // 若電腦主畫面目前已經在「展示江面」，則直接播放新船滑道入水動畫；
+      // 若電腦主畫面目前還在「船塢」造船中，則不打斷電腦端操作，直接將新船收入江面艦隊並給予輕量提示！
+      if (gameState.phase === 'river') {
+        startRiverSimulation(snapshot);
+      } else {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        const waterY = h * 0.62;
+        snapshot.x = w * 0.14;
+        snapshot.y = waterY + 24;
+        gameState.riverFleet.push(snapshot);
+        reassignFleetSlots();
+        const activeCount = gameState.riverFleet.filter(b => !b.leaving).length;
+        showToast(`📱 收到載具投映的新畫舫！已入列江面（共 ${activeCount} 艘），點右上角「🌊 展示江面」可觀賞`);
       }
     }
 
