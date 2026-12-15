@@ -111,7 +111,7 @@
           魯班營造圖式
         </span>
         <span id="assembled-count" class="text-xs font-bold text-[#6b5336] bg-[#fbf4e4]/80 px-2.5 py-0.5 rounded-full border border-[#bfa475]">
-          已裝部件：0 / 6
+          核心結構：0 / 5
         </span>
       </div>
       <div class="absolute top-2.5 right-3.5 text-[11px] text-[#735c3f] bg-[#fbf4e4]/80 px-2.5 py-0.5 rounded-full border border-[#bfa475] pointer-events-none z-10 hidden sm:block">
@@ -450,7 +450,7 @@
       <div class="flex-1 blueprint-bg blueprint-frame rounded-xl relative overflow-hidden flex items-center justify-center min-h-[160px]">
         <div class="absolute top-1.5 left-2 flex items-center gap-1 pointer-events-none z-10">
           <span class="px-1.5 py-0.5 border border-[#992216] text-[#992216] text-[10px] font-black bg-[#fbf4e4]/85 rounded">手指拖曳</span>
-          <span id="mobile-assembled-count" class="text-[10px] sm:text-[11px] font-bold text-[#6b5336] bg-[#fbf4e4]/85 px-1.5 py-0.5 rounded-full border border-[#bfa475]">已裝：0 / 6</span>
+          <span id="mobile-assembled-count" class="text-[10px] sm:text-[11px] font-bold text-[#6b5336] bg-[#fbf4e4]/85 px-1.5 py-0.5 rounded-full border border-[#bfa475]">核心：0 / 5</span>
         </div>
         <button id="btn-mobile-reset" type="button" class="absolute top-1.5 right-2 z-10 px-2 py-0.5 rounded bg-[#7c2d12]/90 text-[#fff8e7] text-[10px] sm:text-[11px] font-bold cursor-pointer">
           ↺ 清空
@@ -1414,6 +1414,11 @@
       return Object.keys(gameState.placedItems).length + (gameState.lanterns.length > 0 ? 1 : 0);
     }
 
+    function getCorePartsCount() {
+      const coreIds = ['hull', 'bulkhead', 'cabin', 'roof', 'rudder'];
+      return coreIds.filter(id => Boolean(gameState.placedItems[id])).length;
+    }
+
     function shuffleCurrentParts() {
       const arr = [...ALL_TRAY_PART_IDS];
       for (let i = arr.length - 1; i > 0; i--) {
@@ -1547,9 +1552,9 @@
         layer.appendChild(g);
       });
 
-      const count = getAssembledPartsCount();
-      const lanternSuffix = gameState.lanterns.length > 1 ? `（含 ${gameState.lanterns.length} 盞宮燈）` : '';
-      document.getElementById('assembled-count').textContent = `已裝部件：${count} / 6${lanternSuffix}`;
+      const count = getCorePartsCount();
+      const lanternSuffix = gameState.lanterns.length > 0 ? `（＋${gameState.lanterns.length} 盞宮燈）` : '';
+      document.getElementById('assembled-count').textContent = `核心結構：${count} / 5${lanternSuffix}`;
     }
 
     // ==========================================
@@ -1661,16 +1666,13 @@
         }
       });
 
-      // 2. 檢查是否缺少核心部件（含至少一盞宮燈）
+      // 2. 檢查是否缺少核心部件（宮燈改為自由選配，0～6 盞皆可成行）
       const required = ['hull', 'bulkhead', 'cabin', 'roof', 'rudder'];
       required.forEach(req => {
         if (!items[req]) {
           errors.push(`• 畫舫缺少「${theme.names[req]}」，結構不完整。`);
         }
       });
-      if (lanterns.length === 0) {
-        errors.push(`• 畫舫尚未懸掛「${theme.names.lantern}」（可自由掛上 1～${MAX_LANTERNS} 盞，不會沉船）。`);
-      }
 
       // 3. 檢查水密隔艙是否放在船身內部
       let hasBulkheadInHull = false;
@@ -1800,6 +1802,132 @@
           r: Math.random() * 4 + 2,
           life: 1
         });
+      }
+    }
+
+    function getActiveMobileSvg() {
+      return document.getElementById('mobile-blueprint-svg');
+    }
+
+    function clientToMobileSvgCoords(clientX, clientY) {
+      const svg = getActiveMobileSvg();
+      if (!svg) return null;
+      const rect = svg.getBoundingClientRect();
+      if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) {
+        return null;
+      }
+      const scale = Math.min(rect.width / 800, rect.height / 420);
+      const renderedW = 800 * scale;
+      const renderedH = 420 * scale;
+      const offsetX = rect.left + (rect.width - renderedW) / 2;
+      const offsetY = rect.top + (rect.height - renderedH) / 2;
+      return {
+        x: (clientX - offsetX) / scale,
+        y: (clientY - offsetY) / scale,
+        scale
+      };
+    }
+
+    function startMobileDragPart(e, partId, fromCanvas, lanternIndex = -1) {
+      e.preventDefault();
+      sound.init();
+      gameState.draggingPartId = partId;
+      if (fromCanvas) {
+        if (partId === 'lantern' && lanternIndex >= 0) {
+          gameState.lanterns.splice(lanternIndex, 1);
+        } else {
+          delete gameState.placedItems[partId];
+        }
+        renderMobileBuildCanvas();
+      }
+      const theme = getCurrentTheme();
+      const vb = PART_BASE_VIEWBOX[partId];
+      const svg = getActiveMobileSvg();
+      const rect = svg.getBoundingClientRect();
+      const svgScale = Math.min(rect.width / 800, rect.height / 420) || 0.45;
+      const touchOffsetY = e.pointerType === 'touch' ? -24 : 0;
+
+      dragGhost.innerHTML = `
+        <svg width="${vb.w * svgScale}" height="${vb.h * svgScale}" viewBox="0 0 ${vb.w} ${vb.h}" class="overflow-visible">
+          ${getPartSVGInner(partId, theme)}
+        </svg>
+      `;
+      dragGhost.style.left = `${e.clientX}px`;
+      dragGhost.style.top = `${e.clientY + touchOffsetY}px`;
+      dragGhost.classList.remove('hidden');
+
+      const onMobMove = (ev) => {
+        dragGhost.style.left = `${ev.clientX}px`;
+        dragGhost.style.top = `${ev.clientY + touchOffsetY}px`;
+      };
+      const onMobUp = (ev) => {
+        window.removeEventListener('pointermove', onMobMove);
+        window.removeEventListener('pointerup', onMobUp);
+        dragGhost.classList.add('hidden');
+        const pid = gameState.draggingPartId;
+        gameState.draggingPartId = null;
+        if (!pid) return;
+        const pt = clientToMobileSvgCoords(ev.clientX, ev.clientY + touchOffsetY);
+        if (pt) {
+          const clampedX = Math.max(45, Math.min(755, pt.x));
+          const clampedY = Math.max(35, Math.min(365, pt.y));
+          if (pid === 'lantern') {
+            if (gameState.lanterns.length < MAX_LANTERNS) {
+              gameState.lanterns.push({ cx: clampedX, cy: clampedY });
+              sound.playWoodSnap();
+            }
+          } else {
+            gameState.placedItems[pid] = { cx: clampedX, cy: clampedY };
+            sound.playWoodSnap();
+          }
+        }
+        renderMobileBuildCanvas();
+        renderMobileBuildTray();
+      };
+      window.addEventListener('pointermove', onMobMove);
+      window.addEventListener('pointerup', onMobUp);
+    }
+
+    function renderMobileBuildCanvas() {
+      const layer = document.getElementById('mobile-free-placed-layer');
+      if (!layer) return;
+      const theme = getCurrentTheme();
+      layer.innerHTML = '';
+
+      const renderOrder = ['hull', 'bulkhead', 'rudder', 'cabin', 'roof', ...DECOY_PART_IDS];
+      renderOrder.forEach(partId => {
+        const pos = gameState.placedItems[partId];
+        if (!pos) return;
+        const vb = PART_BASE_VIEWBOX[partId];
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        g.setAttribute('class', 'placed-item-group');
+        g.setAttribute('transform', `translate(${pos.cx - vb.w / 2}, ${pos.cy - vb.h / 2})`);
+        g.innerHTML = getPartSVGInner(partId, theme);
+        g.addEventListener('pointerdown', (e) => {
+          e.stopPropagation();
+          startMobileDragPart(e, partId, true, -1);
+        });
+        layer.appendChild(g);
+      });
+
+      const lanternVb = PART_BASE_VIEWBOX.lantern;
+      gameState.lanterns.forEach((pos, idx) => {
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        g.setAttribute('class', 'placed-item-group');
+        g.setAttribute('transform', `translate(${pos.cx - lanternVb.w / 2}, ${pos.cy - lanternVb.h / 2})`);
+        g.innerHTML = getPartSVGInner('lantern', theme);
+        g.addEventListener('pointerdown', (e) => {
+          e.stopPropagation();
+          startMobileDragPart(e, 'lantern', true, idx);
+        });
+        layer.appendChild(g);
+      });
+
+      const countEl = document.getElementById('mobile-assembled-count');
+      if (countEl) {
+        const coreCount = getCorePartsCount();
+        const lSuffix = gameState.lanterns.length > 0 ? ` ＋${gameState.lanterns.length}燈` : '';
+        countEl.textContent = `核心：${coreCount} / 5${lSuffix}`;
       }
     }
 
@@ -4041,10 +4169,10 @@
       },
       {
         partId: 'lantern',
-        tag: '可掛多盞',
+        tag: '自由選配・0～6盞',
         tagColor: 'bg-[#b45309]',
-        desc: '六角木雕絲幔宮燈，夜航時燭光映照水波。畫舫兩側屋簷與船欄可自由懸掛多盞宮燈（最多 6 盞）！',
-        tip: '裝船要訣：懸掛在畫舫屋簷或欄杆兩側，掛多盞也不會沉船喔！'
+        desc: '六角木雕絲幔宮燈，夜航時燭光映照水波。為自由裝飾部件，不放宮燈（0盞）或多掛幾盞（最多6盞）皆可平穩行舟！',
+        tip: '裝船要訣：依個人喜好自由決定是否懸掛於屋簷或欄杆兩側，絕不會沉船！'
       },
       {
         partId: 'rudder',
