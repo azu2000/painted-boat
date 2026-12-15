@@ -2383,6 +2383,11 @@
             reassignFleetSlots();
             simState.activeBoatSnapshot = null;
 
+            // 新畫舫成功入水瞬間先綻放三朵慶祝煙火
+            spawnFirework(w, h);
+            spawnFirework(w, h);
+            spawnFirework(w, h);
+
             sound.playSuccessMelody();
           } else if (!simState.evaluation.hasBulkheadInHull) {
             document.getElementById('river-status-pill').textContent = '🌊 船身內未裝水密隔艙！江水湧入船艙，畫舫嚴重歪斜下沉！';
@@ -2436,6 +2441,12 @@
             }
           }
         }
+      }
+
+      // 只要江面上有成功下水的畫舫在航行，夜空便持續施放慶祝煙火
+      const hasCelebratingFleet = gameState.riverFleet.some(b => !b.leaving && b.isSuccess);
+      if (hasCelebratingFleet && Math.random() < 0.045) {
+        spawnFirework(w, h);
       }
 
       // 4. 依 Y 軸深度排序繪製所有水上畫舫
